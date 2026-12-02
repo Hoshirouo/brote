@@ -290,6 +290,11 @@ textarea.input { min-height: 84px; resize: vertical; }
 .sprow .m .leafph { min-height: 56px; }
 .sprow .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .sprow .fam { font-size: 12.5px; color: var(--muted); }
+.sp-pick { max-height: 248px; overflow-y: auto; overscroll-behavior: contain; }
+.sp-pick .sprow { padding-block: 6px; }
+.sp-pick .sprow .m { width: 40px; height: 40px; }
+.sp-pick .sprow .m .leafph { min-height: 40px; }
+.linkcard.picked { cursor: default; border-color: var(--accent); background: var(--accent-soft); }
 .sprow .cnt { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Etiqueta de herbario */
@@ -1361,7 +1366,7 @@ function openComposer(opts, replace) {
   const ctx = {
     file: opts.file || null, url: opts.file ? URL.createObjectURL(opts.file) : null,
     kind: opts.kind || (mp.length ? 'jardin' : 'descubrimiento'), plantId: opts.plantId || '',
-    caption: '', speciesText: opts.idResult ? opts.idResult.comun : '', idResult: opts.idResult || null,
+    caption: '', speciesText: opts.idResult ? opts.idResult.comun : '', idResult: opts.idResult || null, info: opts.idResult || null,
     pub: true, makeMain: !!opts.plantId, busy: false, err: ''
   };
   ctx.cleanup = () => { if (ctx.ctl) ctx.ctl.abort(); if (ctx.url) URL.revokeObjectURL(ctx.url); };
@@ -1381,9 +1386,8 @@ function composerView(ctx) {
       if (ctx.plantId) out.append(h('label', { class: 'check' }, h('input', { id: 'cMain', type: 'checkbox', checked: ctx.makeMain, onchange: e => { ctx.makeMain = e.target.checked; } }), 'Usar también como foto principal de la planta'));
     } else out.append(h('p', { class: 'note', text: 'Todavía no tienes plantas en tu jardín. Añade una desde Mi jardín para que sus fotos formen su diario.' }));
   } else {
-    out.append(idBox(ctx, r => { ctx.speciesText = r.comun; }));
-    if (!ctx.idResult) out.append(field(ctx.kind === 'ayuda' ? '¿Qué planta es? (si lo sabes)' : '¿Qué planta es?', h('input', { id: 'cSpecies', class: 'input', list: 'spList', maxlength: '80', placeholder: 'Ej: Buganvilla', value: ctx.speciesText, oninput: e => { ctx.speciesText = e.target.value; } })));
-    out.append(speciesDatalist());
+    if (!ctx.info) { const ib = idBox(ctx, r => { ctx.info = r; ctx.speciesText = r.comun; }); if (ib) out.append(ib); }
+    out.append(speciesPicker(ctx, s => { ctx.info = s; ctx.speciesText = s.comun; }, ctx.kind === 'ayuda' ? '¿Qué planta es? (si lo sabes)' : '¿Qué planta es?', 'Elígela de la lista para enlazar su ficha botánica.'));
   }
   out.append(field(ctx.kind === 'ayuda' ? '¿Qué le pasa?' : 'Cuéntalo', h('textarea', { id: 'cCaption', class: 'input', maxlength: '600',
     placeholder: ctx.kind === 'ayuda' ? 'Ej: las hojas se ponen amarillas desde la semana pasada y la riego cada 3 días' : ctx.kind === 'descubrimiento' ? 'Ej: la vi en el parque de camino al trabajo' : 'Ej: ¡le salió una hoja nueva!',
@@ -1394,7 +1398,28 @@ function composerView(ctx) {
   if (!ctx.file) out.append(h('p', { class: 'hint', style: 'text-align:center', text: 'Elige una foto para poder publicar.' }));
   return out;
 }
-function speciesDatalist() { return h('datalist', { id: 'spList' }, S.species.map(s => h('option', { value: s.comun }))); }
+function speciesPicker(ctx, onPick, label, hint) {
+  const box = h('div', { class: 'field' }, h('span', { class: 'lbl', text: label }));
+  if (ctx.info) {
+    const s = ctx.info;
+    box.append(h('div', { class: 'linkcard picked' },
+      h('div', { class: 'm' }, leafPh(s.familia || s.comun)),
+      h('div', { class: 'tx' }, h('b', { text: s.comun }), s.cientifico ? h('div', { class: 'sci', text: s.cientifico }) : null),
+      h('button', { class: 'btn sm', type: 'button', onclick: () => { ctx.info = null; ctx.idResult = null; ctx.speciesText = ''; ctx.rp(); } }, 'Cambiar')));
+    if (hint) box.append(h('p', { class: 'hint', text: hint }));
+    return box;
+  }
+  const q = slugify(ctx.speciesText);
+  const list = S.species.filter(s => !q || slugify(s.comun + ' ' + s.cientifico + ' ' + s.familia).includes(q)).sort(byName);
+  box.append(h('input', { id: 'spSearch', class: 'input', type: 'search', maxlength: '80', autocomplete: 'off', placeholder: 'Busca por nombre o elige de la lista', 'aria-label': `${label}: buscar especie`, value: ctx.speciesText, oninput: e => { ctx.speciesText = e.target.value; ctx.rp(); } }));
+  if (list.length) box.append(h('div', { class: 'splist sp-pick', 'aria-label': 'Especies' }, list.map(s =>
+    h('button', { class: 'sprow', type: 'button', onclick: () => { onPick(s); ctx.rp(); } },
+      h('div', { class: 'm' }, leafPh(s.familia || s.comun)),
+      h('div', { class: 'tx' }, h('div', { class: 'card-title', text: s.comun }), h('div', { class: 'sci', text: s.cientifico }))))));
+  const typed = ctx.speciesText.trim();
+  box.append(h('p', { class: 'hint', text: typed && !list.length ? `No está en la lista: se guardará como «${typed}».` : hint }));
+  return box;
+}
 async function submitPost(ctx) {
   if (ctx.busy) return;
   if (!ctx.file) { ctx.err = 'Elige una foto primero.'; ctx.rp(); return; }
@@ -1439,13 +1464,10 @@ function applyInfo(ctx, info) { ctx.info = info; ctx.speciesText = info.comun; c
 function addPlantView(ctx) {
   const out = h('form', { class: 'stack', onsubmit: e => { e.preventDefault(); savePlant(ctx); } });
   out.append(photoPicker(ctx, 'Añadir una foto (opcional)'));
-  out.append(idBox(ctx, r => applyInfo(ctx, r)));
+  if (!ctx.info) { const ib = idBox(ctx, r => applyInfo(ctx, r)); if (ib) out.append(ib); }
   out.append(field('¿Cómo se llama?', h('input', { id: 'pName', class: 'input', maxlength: '40', placeholder: 'Ej: Monsty, la del balcón', value: ctx.nickname, oninput: e => { ctx.nickname = e.target.value; } }), 'Un apodo para reconocerla en tu jardín.'));
-  out.append(field('Especie', h('input', { id: 'pSpecies', class: 'input', list: 'spList', maxlength: '80', placeholder: 'Ej: Potus', value: ctx.speciesText,
-    oninput: e => { ctx.speciesText = e.target.value; if (ctx.info && slugify(ctx.info.comun) !== slugify(ctx.speciesText)) ctx.info = null; },
-    onchange: e => { const m = matchSpecies(e.target.value); if (m) { applyInfo(ctx, m); ctx.rp(); } } }),
-    ctx.info ? `Brote ya sabe cuidarla: riego cada ${plural(ctx.info.riegoDias, 'día', 'días')}, ${(ctx.info.luz || '').toLowerCase()}.` : 'Si eliges una de la lista, Brote rellena el riego y la luz por ti.'));
-  out.append(speciesDatalist());
+  out.append(speciesPicker(ctx, s => applyInfo(ctx, s), 'Especie',
+    ctx.info ? `Brote ya sabe cuidarla: riego cada ${plural(clampInt(ctx.info.riegoDias, 1, 60, 7), 'día', 'días')}, ${(ctx.info.luz || '').toLowerCase()}.` : 'Elígela de la lista y Brote rellena el riego y la luz por ti.'));
   out.append(h('div', { class: 'field' }, h('span', { class: 'lbl', text: '¿Cada cuánto se riega?' }),
     h('div', { class: 'stepper', role: 'group', 'aria-label': 'Días entre riegos', style: 'align-self:flex-start' },
       h('button', { type: 'button', 'aria-label': 'Menos días', onclick: () => { ctx.waterDays = clampInt(ctx.waterDays - 1, 1, 60, 7); ctx.rp(); } }, '−'),
