@@ -403,6 +403,10 @@ textarea.input { min-height: 84px; resize: vertical; }
 .ba figcaption { font-size: 12.5px; color: var(--muted); font-weight: 600; }
 .album-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .album-photos button { border: 0; padding: 0; background: none; cursor: pointer; aspect-ratio: 1; overflow: hidden; border-radius: 6px; }
+.newplant { display: flex; flex-direction: column; gap: 14px; padding: 14px; border-radius: 16px; background: var(--accent-soft); }
+.newplant-head { display: flex; gap: 10px; align-items: flex-start; }
+.newplant-head .ic { flex: 0 0 auto; color: var(--accent); margin-top: 2px; }
+.newplant-head p { margin: 0; font-size: 14px; }
 .day-tag { align-self: flex-start; font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 2px 9px; }
 .tl { display: grid; grid-template-columns: 52px 1fr; gap: 12px; min-width: 0; }
 .tl-date { font-variant-numeric: tabular-nums; text-align: center; padding-top: 2px; }
@@ -1451,7 +1455,7 @@ function openComposer(opts, replace) {
     kind: opts.kind || (mp.length ? 'jardin' : 'descubrimiento'), plantId: opts.plantId || '',
     caption: '', speciesText: opts.idResult ? opts.idResult.comun : '', idResult: opts.idResult || null, info: opts.idResult || null,
     pub: true, makeMain: !!opts.plantId, busy: false, err: '',
-    albumId: albumById(opts.albumId) ? opts.albumId : '', newAlbum: ''
+    albumId: albumById(opts.albumId) ? opts.albumId : '', newAlbum: '', newName: ''
   };
   ctx.cleanup = () => { if (ctx.ctl) ctx.ctl.abort(); if (ctx.url) URL.revokeObjectURL(ctx.url); };
   openSheet({ title: 'Nueva publicación', ctx, render: composerView }, replace);
@@ -1465,10 +1469,16 @@ function composerView(ctx) {
       h('button', { class: 'kind', type: 'button', role: 'radio', 'aria-checked': String(ctx.kind === k), onclick: () => { ctx.kind = k; ctx.rp(); } },
         h('span', { class: 'kic' }, icon(m.ic)), h('span', {}, h('b', { text: m.title }), h('small', { text: m.desc })))))));
   if (ctx.kind === 'jardin') {
-    if (mp.length) {
-      out.append(field('¿De cuál de tus plantas?', selectEl('cPlant', [['', 'Elige una planta'], ...mp.map(p => [p.id, str(p.nickname, 60) || 'Planta'])], ctx.plantId, e => { ctx.plantId = e.target.value; ctx.rp(); })));
-      if (ctx.plantId) out.append(h('label', { class: 'check' }, h('input', { id: 'cMain', type: 'checkbox', checked: ctx.makeMain, onchange: e => { ctx.makeMain = e.target.checked; } }), 'Usar también como foto principal de la planta'));
-    } else out.append(h('p', { class: 'note', text: 'Todavía no tienes plantas en tu jardín. Añade una desde Mi jardín para que sus fotos formen su diario.' }));
+    if (mp.length) out.append(field('¿De cuál de tus plantas?', selectEl('cPlant', [['', 'Elige una planta'], ...mp.map(p => [p.id, str(p.nickname, 60) || 'Planta']), ['__nueva', '+ Es una planta nueva']], ctx.plantId, e => { ctx.plantId = e.target.value; ctx.rp(); })));
+    if (!mp.length || ctx.plantId === '__nueva') {
+      const np = h('div', { class: 'newplant' }, h('div', { class: 'newplant-head' }, icon('pot', 'ic'),
+        h('p', { text: mp.length ? 'Se añade a tu jardín con esta foto como la primera de su diario.' : 'Todavía no tienes plantas en tu jardín, así que esta será la primera. Ponle nombre y se añade sola con esta foto.' })));
+      np.append(field('¿Cómo se llama?', h('input', { id: 'cNewName', class: 'input', maxlength: '40', placeholder: 'Ej: Monsty, la del balcón', value: ctx.newName, oninput: e => { ctx.newName = e.target.value; } })));
+      if (!ctx.info) { const ib = idBox(ctx, r => { ctx.info = r; ctx.speciesText = r.comun; }); if (ib) np.append(ib); }
+      np.append(speciesPicker(ctx, sp => { ctx.info = sp; ctx.speciesText = sp.comun; }, 'Especie (si la sabes)',
+        ctx.info ? `Brote ya sabe cuidarla: riego cada ${plural(clampInt(ctx.info.riegoDias, 1, 60, 7), 'día', 'días')}.` : 'Así Brote sabe cada cuánto regarla. Podrás cambiarlo después.'));
+      out.append(np);
+    } else if (ctx.plantId) out.append(h('label', { class: 'check' }, h('input', { id: 'cMain', type: 'checkbox', checked: ctx.makeMain, onchange: e => { ctx.makeMain = e.target.checked; } }), 'Usar también como foto principal de la planta'));
   } else {
     if (!ctx.info) { const ib = idBox(ctx, r => { ctx.info = r; ctx.speciesText = r.comun; }); if (ib) out.append(ib); }
     out.append(speciesPicker(ctx, s => { ctx.info = s; ctx.speciesText = s.comun; }, ctx.kind === 'ayuda' ? '¿Qué planta es? (si lo sabes)' : '¿Qué planta es?', 'Elígela de la lista para enlazar su ficha botánica.'));
@@ -1510,9 +1520,14 @@ async function submitPost(ctx) {
   if (!ctx.file) { ctx.err = 'Elige una foto primero.'; ctx.rp(); return; }
   ctx.busy = true; ctx.err = ''; ctx.rp();
   try {
-    const plant = ctx.kind === 'jardin' && ctx.plantId ? S.plants.find(x => x.id === ctx.plantId && x.owner === S.me) : null;
-    let species = null, slug = null;
-    if (plant) {
+    const wantNew = ctx.kind === 'jardin' && (ctx.plantId === '__nueva' || !myPlants().length);
+    let plant = !wantNew && ctx.kind === 'jardin' && ctx.plantId ? S.plants.find(x => x.id === ctx.plantId && x.owner === S.me) : null;
+    let species = null, slug = null, newInfo = null;
+    if (wantNew) {
+      newInfo = ctx.info || (ctx.speciesText.trim() ? matchSpecies(ctx.speciesText) : null);
+      if (newInfo && newInfo.fromIA) slug = await saveSpeciesIfNew(newInfo); else if (newInfo && newInfo.id) slug = newInfo.id;
+      species = newInfo ? { comun: newInfo.comun, cientifico: newInfo.cientifico || '' } : (ctx.speciesText.trim() ? { comun: ctx.speciesText.trim().slice(0, 80), cientifico: '' } : null);
+    } else if (plant) {
       if (plant.species && typeof plant.species === 'object') species = { comun: str(plant.species.comun, 80), cientifico: str(plant.species.cientifico, 80) };
       slug = safeId(plant.speciesSlug);
     } else if (ctx.kind !== 'jardin') {
@@ -1520,6 +1535,16 @@ async function submitPost(ctx) {
       else if (ctx.speciesText.trim()) { const m = matchSpecies(ctx.speciesText); if (m) { species = { comun: m.comun, cientifico: m.cientifico }; slug = m.id; } else species = { comun: ctx.speciesText.trim().slice(0, 80), cientifico: '' }; }
     }
     const ph = await storePhoto(ctx.file);
+    if (wantNew) {
+      const nickname = (ctx.newName.trim() || (species && species.comun) || 'Mi planta').slice(0, 40);
+      const days = newInfo ? clampInt(newInfo.riegoDias, 1, 60, 7) : 7;
+      const ref = await S.db.collection('plants').add({
+        owner: S.me, nickname, species: species ? { ...species, familia: (newInfo && newInfo.familia) || '' } : null, speciesSlug: slug, waterDays: days,
+        light: newInfo && LIGHTS.includes(newInfo.luz) ? newInfo.luz : 'Luz indirecta brillante', location: 'Interior',
+        lastWatered: Date.now(), createdAt: Date.now(), ...ph
+      });
+      plant = { id: ref.id, nickname };
+    }
     let albumId = albumById(ctx.albumId) ? ctx.albumId : null, albumName = albumId ? albumTitle(albumById(albumId)) : '';
     if (ctx.albumId === '__nuevo') {
       albumName = ctx.newAlbum.trim() || (plant ? `${str(plant.nickname, 40) || 'Mi planta'} crece` : 'Mi álbum');
@@ -1532,7 +1557,8 @@ async function submitPost(ctx) {
     });
     if (plant && ctx.makeMain) await S.db.doc('plants/' + plant.id).update(photoFields(ph)).catch(() => {});
     popSheet();
-    toast(albumId ? `Guardada en el álbum «${albumName.slice(0, 40)}»` : ctx.pub ? 'Publicado en Comunidad' : (plant ? 'Guardado en el diario de la planta' : 'Guardado en tu perfil'));
+    if (wantNew) toast(`${str(plant.nickname, 40)} ya está en tu jardín con su primera foto`);
+    else toast(albumId ? `Guardada en el álbum «${albumName.slice(0, 40)}»` : ctx.pub ? 'Publicado en Comunidad' : (plant ? 'Guardado en el diario de la planta' : 'Guardado en tu perfil'));
   } catch (e) { ctx.busy = false; ctx.err = errMsg(e); ctx.rp(); }
 }
 
