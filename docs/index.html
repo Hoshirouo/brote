@@ -1478,7 +1478,7 @@ function composerView(ctx) {
         const cards = Object.entries(KINDS).filter(([k]) => k !== 'jardin' || mp.length).map(([k, m]) =>
           h('button', { class: 'kind', type: 'button', role: 'radio', 'aria-checked': String(ctx.kind === k), onclick: () => { ctx.kind = k; ctx.rp(); } },
             h('span', { class: 'kic' }, icon(m.ic)), h('span', {}, h('b', { text: m.title }), h('small', { text: m.desc }))));
-        cards.splice(mp.length ? 1 : 0, 0, h('button', { class: 'kind', type: 'button', role: 'radio', 'aria-checked': 'false', onclick: () => openAddPlant({ file: ctx.file }, true) },
+        cards.splice(mp.length ? 1 : 0, 0, h('button', { class: 'kind', type: 'button', role: 'radio', 'aria-checked': 'false', onclick: () => openAddPlant({ file: ctx.file, fromComposer: true }) },
           h('span', { class: 'kic' }, icon('plus')), h('span', {}, h('b', { text: 'Una planta nueva' }),
             h('small', { text: mp.length ? 'Añádela a tu jardín con esta foto y empieza su diario.' : 'Tu primera planta: añádela a tu jardín con esta foto.' }))));
         return cards;
@@ -1562,7 +1562,7 @@ function openAddPlant(opts, replace) {
     nickname: '', speciesText: base ? base.comun : '', info: base,
     idResult: opts.idResult || null,
     waterDays: base ? clampInt(base.riegoDias, 1, 60, 7) : 7, light: base && LIGHTS.includes(base.luz) ? base.luz : 'Luz indirecta brillante',
-    location: 'Interior', lastWhen: '0', share: true, busy: false, err: ''
+    location: 'Interior', lastWhen: '0', share: true, busy: false, err: '', fromComposer: !!opts.fromComposer
   };
   ctx.cleanup = () => { if (ctx.ctl) ctx.ctl.abort(); if (ctx.url) URL.revokeObjectURL(ctx.url); };
   openSheet({ title: 'Nueva planta', ctx, render: addPlantView }, replace);
@@ -1570,6 +1570,7 @@ function openAddPlant(opts, replace) {
 function applyInfo(ctx, info) { ctx.info = info; ctx.speciesText = info.comun; ctx.waterDays = clampInt(info.riegoDias, 1, 60, 7); if (LIGHTS.includes(info.luz)) ctx.light = info.luz; }
 function addPlantView(ctx) {
   const out = h('form', { class: 'stack', onsubmit: e => { e.preventDefault(); savePlant(ctx); } });
+  if (ctx.fromComposer) out.append(h('button', { class: 'btn sm ghost', type: 'button', style: 'align-self:flex-start', onclick: popSheet }, icon('back', 'ic sm'), 'Elegir otro tipo de foto'));
   out.append(photoPicker(ctx, 'Añadir una foto (opcional)'));
   if (!ctx.info) { const ib = idBox(ctx, r => applyInfo(ctx, r)); if (ib) out.append(ib); }
   out.append(field('¿Cómo se llama?', h('input', { id: 'pName', class: 'input', maxlength: '40', placeholder: 'Ej: Monsty, la del balcón', value: ctx.nickname, oninput: e => { ctx.nickname = e.target.value; } }), 'Un apodo para reconocerla en tu jardín.'));
