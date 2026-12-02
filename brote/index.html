@@ -380,6 +380,30 @@ textarea.input { min-height: 84px; resize: vertical; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .loading-row { display: flex; align-items: center; gap: 12px; color: var(--muted); }
 .timeline { display: flex; flex-direction: column; gap: 14px; }
+/* Álbumes */
+.album-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (min-width: 640px) { .album-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
+.album-card { display: flex; flex-direction: column; gap: 8px; border: 0; background: transparent; padding: 0; text-align: left; cursor: pointer; min-width: 0; color: inherit; }
+.album-cover { position: relative; aspect-ratio: 1; border-radius: 16px; overflow: hidden; background: var(--surface-2); box-shadow: 6px -6px 0 -2px var(--surface-2), 6px -6px 0 -1px var(--line); margin: 6px 6px 0 0; }
+.album-card.new .album-cover { box-shadow: none; margin: 6px 6px 0 0; border: 2px dashed var(--line); background: transparent; }
+.album-empty { width: 100%; height: 100%; display: grid; place-items: center; color: var(--muted); background: var(--accent-soft); }
+.album-card.new .album-empty { background: transparent; color: var(--accent); }
+.linkcard .album-empty { border-radius: 10px; }
+.album-count { position: absolute; right: 8px; bottom: 8px; background: rgb(0 0 0 / .6); color: #FFFFFF; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+.album-tx { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.album-tx b { overflow-wrap: anywhere; }
+.album-tx small { color: var(--muted); font-size: 12.5px; }
+.album-card:hover .album-cover { filter: brightness(.96); }
+.album-today { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--accent-soft); }
+.album-today.done { background: var(--surface-2); }
+.album-today .note { margin: 2px 0 0; }
+.ba { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ba figure { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ba button { border: 0; padding: 0; background: none; cursor: pointer; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; }
+.ba figcaption { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.album-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.album-photos button { border: 0; padding: 0; background: none; cursor: pointer; aspect-ratio: 1; overflow: hidden; border-radius: 6px; }
+.day-tag { align-self: flex-start; font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 2px 9px; }
 .tl { display: grid; grid-template-columns: 52px 1fr; gap: 12px; min-width: 0; }
 .tl-date { font-variant-numeric: tabular-nums; text-align: center; padding-top: 2px; }
 .tl-date b { display: block; font-family: var(--f-display); font-size: 22px; line-height: 1; }
@@ -639,7 +663,7 @@ const S = {
   view: 'jardin', booting: true, noRuntime: false, noDb: false, slow: false,
   db: null, user: null, assets: null, sample: null, imgOK: false,
   me: null, canWrite: null,
-  posts: [], plants: [], species: [], prefs: { saved: {} },
+  posts: [], plants: [], species: [], albums: [], prefs: { saved: {} },
   got: { posts: false, plants: false, species: false }, fresh: { posts: false, plants: false, species: false },
   profiles: {}, extraIds: new Set(), filter: 'todo', q: '', profileTab: 'fotos', gardenView: 'fotos', pxScene: 'macetas'
 };
@@ -1118,16 +1142,22 @@ function profileBody(uid, scope) {
     box.append(h('h3', { class: 'sec-title', text: 'Su jardín' }));
     if (plants.length) box.append(h('div', { class: 'plant-grid' }, plants.map(p => plantTile(p, null, scope))));
     else box.append(h('p', { class: 'note', text: 'Todavía no ha añadido plantas.' }));
+    const ag = albumsGrid(uid, scope);
+    if (ag) { box.append(h('h3', { class: 'sec-title', text: 'Sus álbumes' })); box.append(ag); }
     box.append(h('h3', { class: 'sec-title', text: 'Sus fotos' }));
     box.append(posts.length ? h('div', { class: 'masonry' }, posts.map(p => postCard(p, scope))) : h('p', { class: 'note', text: 'Todavía no ha publicado fotos.' }));
     return box;
   }
   box.append(h('div', { class: 'seg', role: 'group', 'aria-label': 'Qué mostrar' },
     h('button', { type: 'button', 'aria-pressed': String(S.profileTab === 'fotos'), onclick: () => { S.profileTab = 'fotos'; renderAll(); } }, 'Mis fotos'),
+    h('button', { type: 'button', 'aria-pressed': String(S.profileTab === 'albumes'), onclick: () => { S.profileTab = 'albumes'; renderAll(); } }, 'Álbumes'),
     h('button', { type: 'button', 'aria-pressed': String(S.profileTab === 'guardados'), onclick: () => { S.profileTab = 'guardados'; renderAll(); } }, 'Guardados')));
   if (S.profileTab === 'fotos') {
     box.append(posts.length ? h('div', { class: 'masonry' }, posts.map(p => postCard(p, scope)))
       : h('p', { class: 'note', text: 'Todavía no has publicado fotos. Usa el botón + para subir la primera.' }));
+  } else if (S.profileTab === 'albumes') {
+    box.append(albumsGrid(uid, scope));
+    if (!myAlbums().length) box.append(h('p', { class: 'note', text: 'Crea un álbum para documentar cómo crece una planta: sube una foto cada día o cuando quieras y verás el antes y el ahora.' }));
   } else {
     const saved = S.posts.filter(p => isSaved(p.id) && photoSrc(p));
     box.append(saved.length ? h('div', { class: 'masonry' }, saved.map(p => postCard(p, scope)))
@@ -1178,6 +1208,11 @@ function postDetail(id, ctx) {
     mine ? h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { ctx.confirm = true; ctx.rp(); } }, icon('trash', 'ic sm'), 'Borrar') : null));
   if (ctx.confirm) out.append(h('div', { class: 'confirm' }, h('b', { text: '¿Borrar esta publicación?' }), h('p', { class: 'note', text: 'Se quitará de la comunidad y del diario. No se puede deshacer.' }),
     h('div', { class: 'actions' }, h('button', { class: 'btn danger solid sm', type: 'button', onclick: () => deletePost(p) }, 'Borrar'), h('button', { class: 'btn sm', type: 'button', onclick: () => { ctx.confirm = false; ctx.rp(); } }, 'Cancelar'))));
+  const alb = albumById(p.albumId);
+  if (alb && alb.owner === p.author) out.append(h('button', { class: 'linkcard', type: 'button', onclick: () => openAlbum(alb.id) },
+    h('div', { class: 'm' }, h('div', { class: 'album-empty' }, icon('book', 'ic'))), h('div', { class: 'tx' }, h('div', { class: 'k', text: 'Está en el álbum' }), h('b', { text: albumTitle(alb) })), icon('back', 'ic sm')));
+  if (mine && canPost()) out.append(field('Álbum', selectEl('pAlbum', [['', 'Ninguno (foto suelta)'], ...myAlbums().map(a => [a.id, albumTitle(a)])], alb ? alb.id : '', e => movePostToAlbum(p, e.target.value)),
+    myAlbums().length ? 'Muévela a un álbum o déjala suelta.' : 'Crea un álbum desde tu perfil para ordenar tus fotos.'));
   if (plant) out.append(h('button', { class: 'linkcard', type: 'button', onclick: () => openPlant(plant.id) },
     h('div', { class: 'm' }, photo(plant, 'link', 'ph-img cover')), h('div', { class: 'tx' }, h('div', { class: 'k', text: 'Diario de la planta' }), h('b', { text: str(plant.nickname, 60) || 'Planta' })), icon('back', 'ic sm')));
   if (spec) out.append(h('button', { class: 'linkcard', type: 'button', onclick: () => openSpecies(spec.id) },
@@ -1253,6 +1288,13 @@ function plantDetail(id, ctx) {
       h('p', { class: 'hint', text: `${plural(gr.photos, 'foto', 'fotos')} en su diario · ${plural(gr.waters, 'riego', 'riegos')} · ${plural(gr.days, 'día', 'días')} contigo` }))));
   if (spec) out.append(h('button', { class: 'linkcard', type: 'button', onclick: () => openSpecies(spec.id) },
     h('div', { class: 'm' }, leafPh(spec.familia || spec.comun)), h('div', { class: 'tx' }, h('div', { class: 'k', text: 'Ficha botánica y cuidados' }), h('b', { text: spec.comun }))));
+  const palb = S.albums.filter(a => a.plantId === p.id && a.owner === p.owner && (p.owner === S.me || albumPhotos(a, S.me).length)).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
+  if (palb.length || own) {
+    out.append(h('div', { class: 'sec-head' }, h('h3', { class: 'sec-title', text: 'Álbumes' }),
+      own ? h('button', { class: 'btn sm', type: 'button', onclick: () => openAlbumForm({ plantId: p.id, title: `${str(p.nickname, 40) || 'Mi planta'} crece` }) }, icon('plus', 'ic sm'), 'Nuevo álbum') : null));
+    if (palb.length) out.append(h('div', { class: 'album-grid' }, palb.map(a => albumCard(a, 'plant'))));
+    else out.append(h('p', { class: 'note', text: 'Crea un álbum para documentar su crecimiento con una foto al día, o cuando quieras.' }));
+  }
   const entries = S.posts.filter(x => x.plantId === p.id && photoSrc(x) && (x.author === S.me || x.public !== false)).sort((a, b) => b.createdAt - a.createdAt);
   out.append(h('div', { class: 'sec-head' }, h('h3', { class: 'sec-title', text: 'Diario de crecimiento' }),
     own ? h('button', { class: 'btn sm primary', type: 'button', onclick: () => openComposer({ kind: 'jardin', plantId: p.id }) }, icon('camera', 'ic sm'), 'Añadir foto') : null));
@@ -1408,7 +1450,8 @@ function openComposer(opts, replace) {
     file: opts.file || null, url: opts.file ? URL.createObjectURL(opts.file) : null,
     kind: opts.kind || (mp.length ? 'jardin' : 'descubrimiento'), plantId: opts.plantId || '',
     caption: '', speciesText: opts.idResult ? opts.idResult.comun : '', idResult: opts.idResult || null, info: opts.idResult || null,
-    pub: true, makeMain: !!opts.plantId, busy: false, err: ''
+    pub: true, makeMain: !!opts.plantId, busy: false, err: '',
+    albumId: albumById(opts.albumId) ? opts.albumId : '', newAlbum: ''
   };
   ctx.cleanup = () => { if (ctx.ctl) ctx.ctl.abort(); if (ctx.url) URL.revokeObjectURL(ctx.url); };
   openSheet({ title: 'Nueva publicación', ctx, render: composerView }, replace);
@@ -1430,6 +1473,7 @@ function composerView(ctx) {
     if (!ctx.info) { const ib = idBox(ctx, r => { ctx.info = r; ctx.speciesText = r.comun; }); if (ib) out.append(ib); }
     out.append(speciesPicker(ctx, s => { ctx.info = s; ctx.speciesText = s.comun; }, ctx.kind === 'ayuda' ? '¿Qué planta es? (si lo sabes)' : '¿Qué planta es?', 'Elígela de la lista para enlazar su ficha botánica.'));
   }
+  out.append(albumChooser(ctx));
   out.append(field(ctx.kind === 'ayuda' ? '¿Qué le pasa?' : 'Cuéntalo', h('textarea', { id: 'cCaption', class: 'input', maxlength: '600',
     placeholder: ctx.kind === 'ayuda' ? 'Ej: las hojas se ponen amarillas desde la semana pasada y la riego cada 3 días' : ctx.kind === 'descubrimiento' ? 'Ej: la vi en el parque de camino al trabajo' : 'Ej: ¡le salió una hoja nueva!',
     value: ctx.caption, oninput: e => { ctx.caption = e.target.value; } })));
@@ -1476,14 +1520,19 @@ async function submitPost(ctx) {
       else if (ctx.speciesText.trim()) { const m = matchSpecies(ctx.speciesText); if (m) { species = { comun: m.comun, cientifico: m.cientifico }; slug = m.id; } else species = { comun: ctx.speciesText.trim().slice(0, 80), cientifico: '' }; }
     }
     const ph = await storePhoto(ctx.file);
+    let albumId = albumById(ctx.albumId) ? ctx.albumId : null, albumName = albumId ? albumTitle(albumById(albumId)) : '';
+    if (ctx.albumId === '__nuevo') {
+      albumName = ctx.newAlbum.trim() || (plant ? `${str(plant.nickname, 40) || 'Mi planta'} crece` : 'Mi álbum');
+      albumId = await createAlbum(albumName, plant ? plant.id : '', '');
+    }
     await S.db.collection('posts').add({
       author: S.me, kind: ctx.kind, caption: ctx.caption.trim().slice(0, 600),
       plantId: plant ? plant.id : null, plantName: plant ? str(plant.nickname, 60) : null,
-      species, speciesSlug: slug, public: !!ctx.pub, createdAt: Date.now(), likes: {}, ...ph
+      species, speciesSlug: slug, public: !!ctx.pub, createdAt: Date.now(), likes: {}, albumId, ...ph
     });
     if (plant && ctx.makeMain) await S.db.doc('plants/' + plant.id).update(photoFields(ph)).catch(() => {});
     popSheet();
-    toast(ctx.pub ? 'Publicado en Comunidad' : (plant ? 'Guardado en el diario de la planta' : 'Guardado en tu perfil'));
+    toast(albumId ? `Guardada en el álbum «${albumName.slice(0, 40)}»` : ctx.pub ? 'Publicado en Comunidad' : (plant ? 'Guardado en el diario de la planta' : 'Guardado en tu perfil'));
   } catch (e) { ctx.busy = false; ctx.err = errMsg(e); ctx.rp(); }
 }
 
@@ -1550,6 +1599,166 @@ async function savePlant(ctx) {
   } catch (e) { ctx.busy = false; ctx.err = errMsg(e); ctx.rp(); }
 }
 
+/* ---------- Álbumes ---------- */
+const myAlbums = () => S.albums.filter(a => a.owner === S.me).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+const albumById = id => safeId(id) ? S.albums.find(a => a.id === id) || null : null;
+const albumTitle = a => str(a && a.title, 60) || 'Álbum';
+function albumPhotos(a, viewer) {
+  const mine = a.owner === viewer;
+  return S.posts.filter(p => p.albumId === a.id && p.author === a.owner && photoSrc(p) && (mine || p.public !== false)).sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
+}
+const dayKey = t => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+const daysBetween = (a, b) => Math.round((new Date(b).setHours(0, 0, 0, 0) - new Date(a).setHours(0, 0, 0, 0)) / DAY);
+function albumCard(a, scope) {
+  const ph = albumPhotos(a, S.me), last = ph[ph.length - 1];
+  const sub = ph.length ? `${plural(ph.length, 'foto', 'fotos')}${ph.length > 1 ? ' · ' + plural(daysBetween(ph[0].createdAt, last.createdAt) + 1, 'día', 'días') : ''}` : 'Sin fotos todavía';
+  return h('button', { class: 'album-card', type: 'button', onclick: () => openAlbum(a.id), 'aria-label': `Álbum ${albumTitle(a)}, ${sub}` },
+    h('div', { class: 'album-cover' }, last ? photo(last, scope + '-alb', 'ph-img cover') : h('div', { class: 'album-empty' }, icon('book', 'ic lg')),
+      ph.length > 1 ? h('span', { class: 'album-count', text: String(ph.length) }) : null),
+    h('div', { class: 'album-tx' }, h('b', { text: albumTitle(a) }), h('small', { text: sub })));
+}
+function albumsGrid(uid, scope) {
+  const isMe = uid === S.me;
+  const list = S.albums.filter(a => a.owner === uid && (isMe || albumPhotos(a, S.me).length)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const grid = h('div', { class: 'album-grid' });
+  if (isMe && canPost()) grid.append(h('button', { class: 'album-card new', type: 'button', onclick: () => openAlbumForm({}) },
+    h('div', { class: 'album-cover' }, h('div', { class: 'album-empty' }, icon('plus', 'ic lg'))), h('div', { class: 'album-tx' }, h('b', { text: 'Nuevo álbum' }), h('small', { text: 'Para seguir su crecimiento' }))));
+  list.forEach(a => grid.append(albumCard(a, scope)));
+  if (!list.length && !isMe) return null;
+  return grid;
+}
+
+// Crear o editar un álbum
+function openAlbumForm(opts, replace) {
+  if (!canPost()) return;
+  const a = opts.album || null;
+  const ctx = { edit: a, title: a ? albumTitle(a) : (opts.title || ''), note: a ? str(a.note, 200) : '', plantId: a ? (safeId(a.plantId) || '') : (opts.plantId || ''), busy: false, err: '' };
+  openSheet({ title: a ? 'Editar álbum' : 'Nuevo álbum', ctx, render: albumFormView }, replace);
+}
+function albumFormView(ctx) {
+  const mp = myPlants();
+  const out = h('form', { class: 'stack', onsubmit: e => { e.preventDefault(); saveAlbum(ctx); } });
+  if (!ctx.edit) out.append(h('p', { class: 'note', text: 'Un álbum junta fotos de varios días para que veas el cambio: cómo crece una planta, un trasplante, una floración…' }));
+  out.append(field('Nombre del álbum', h('input', { id: 'aTitle', class: 'input', maxlength: '60', required: true, placeholder: 'Ej: Monsty crece', value: ctx.title, oninput: e => { ctx.title = e.target.value; } })));
+  if (mp.length) out.append(field('¿Es de una de tus plantas?', selectEl('aPlant', [['', 'No, es un álbum general'], ...mp.map(p => [p.id, str(p.nickname, 60) || 'Planta'])], ctx.plantId, e => {
+    ctx.plantId = e.target.value;
+    const p = mp.find(x => x.id === ctx.plantId);
+    if (p && !ctx.title.trim()) { ctx.title = `${str(p.nickname, 40) || 'Mi planta'} crece`; ctx.rp(); }
+  }), 'Si la eliges, las fotos que subas al álbum cuentan también para su diario y su nivel.'));
+  out.append(field('Descripción (opcional)', h('textarea', { id: 'aNote', class: 'input', maxlength: '200', rows: '2', placeholder: 'Ej: desde que la trasplanté en primavera', value: ctx.note, oninput: e => { ctx.note = e.target.value; } })));
+  if (ctx.err) out.append(h('p', { class: 'err', text: ctx.err }));
+  out.append(h('button', { class: 'btn primary block', type: 'submit', disabled: ctx.busy }, ctx.busy ? [h('span', { class: 'spinner' }), 'Guardando…'] : [icon('check', 'ic sm'), ctx.edit ? 'Guardar cambios' : 'Crear álbum']));
+  return out;
+}
+async function createAlbum(title, plantId, note) {
+  const plant = plantId ? S.plants.find(x => x.id === plantId && x.owner === S.me) : null;
+  const ref = await S.db.collection('albums').add({ owner: S.me, title: title.trim().slice(0, 60) || 'Álbum', note: (note || '').trim().slice(0, 200), plantId: plant ? plant.id : null, createdAt: Date.now() });
+  return ref.id;
+}
+async function saveAlbum(ctx) {
+  if (ctx.busy) return;
+  if (!ctx.title.trim()) { ctx.err = 'Ponle un nombre al álbum.'; ctx.rp(); return; }
+  ctx.busy = true; ctx.err = ''; ctx.rp();
+  try {
+    if (ctx.edit) {
+      const plant = ctx.plantId ? S.plants.find(x => x.id === ctx.plantId && x.owner === S.me) : null;
+      await S.db.doc('albums/' + ctx.edit.id).update({ title: ctx.title.trim().slice(0, 60), note: ctx.note.trim().slice(0, 200), plantId: plant ? plant.id : null });
+      popSheet(); toast('Álbum actualizado');
+    } else {
+      const id = await createAlbum(ctx.title, ctx.plantId, ctx.note);
+      popSheet(); openAlbum(id); toast('Álbum creado. Ya puedes subirle fotos.');
+    }
+  } catch (e) { ctx.busy = false; ctx.err = errMsg(e); ctx.rp(); }
+}
+
+// Ver un álbum
+function openAlbum(id) { openSheet({ title: () => albumTitle(albumById(id)), live: true, ctx: { mode: 'tiempo' }, render: ctx => albumDetail(id, ctx) }); }
+function albumDetail(id, ctx) {
+  const a = albumById(id);
+  if (!a) return h('p', { class: 'empty-line', text: 'Este álbum ya no existe.' });
+  const own = a.owner === S.me && canPost();
+  const ph = albumPhotos(a, S.me), first = ph[0], last = ph[ph.length - 1];
+  const plant = safeId(a.plantId) ? S.plants.find(x => x.id === a.plantId) : null;
+  const out = h('div', { class: 'stack' });
+  out.append(h('div', {}, h('h2', { style: 'font-size:26px', text: albumTitle(a) }),
+    str(a.note, 200) ? h('p', { class: 'sub', text: str(a.note, 200) }) : null));
+  out.append(h('div', { class: 'metas' },
+    h('span', { class: 'meta' }, icon('camera', 'ic xs'), plural(ph.length, 'foto', 'fotos')),
+    ph.length > 1 ? h('span', { class: 'meta' }, icon('calendar', 'ic xs'), `${fmtDate(first.createdAt)} → ${fmtDate(last.createdAt)}`) : null,
+    a.owner !== S.me ? h('span', { class: 'meta' }, icon('user', 'ic xs'), personName(a.owner)) : null));
+  if (plant) out.append(h('button', { class: 'linkcard', type: 'button', onclick: () => openPlant(plant.id) },
+    h('div', { class: 'm' }, photo(plant, 'link', 'ph-img cover')), h('div', { class: 'tx' }, h('div', { class: 'k', text: 'Álbum de la planta' }), h('b', { text: str(plant.nickname, 60) || 'Planta' })), icon('back', 'ic sm')));
+  if (own) {
+    const today = ph.some(x => dayKey(x.createdAt) === dayKey(Date.now()));
+    out.append(h('div', { class: 'album-today' + (today ? ' done' : '') },
+      h('div', { style: 'min-width:0' }, h('b', { text: today ? 'Ya subiste la foto de hoy' : '¿Foto de hoy?' }),
+        h('p', { class: 'note', text: today ? 'Vuelve mañana para seguir el cambio día a día.' : 'Una foto cada día (o cuando quieras) y verás cómo cambia.' })),
+      h('button', { class: 'btn primary sm', type: 'button', onclick: () => openComposer({ albumId: a.id, kind: plant ? 'jardin' : undefined, plantId: plant ? plant.id : undefined }) }, icon('camera', 'ic sm'), 'Añadir foto')));
+  }
+  if (!ph.length) { out.append(h('p', { class: 'note', text: own ? 'Todavía no hay fotos. Sube la primera para empezar a documentar.' : 'Este álbum todavía no tiene fotos.' })); }
+  else {
+    if (ph.length > 1) {
+      const span = daysBetween(first.createdAt, last.createdAt);
+      out.append(h('div', { class: 'ba' },
+        h('figure', {}, h('button', { type: 'button', onclick: () => openPost(first.id), 'aria-label': 'Ver la primera foto' }, photo(first, 'alb-ba', 'ph-img cover')), h('figcaption', { text: `Antes · ${fmtDate(first.createdAt)}` })),
+        h('figure', {}, h('button', { type: 'button', onclick: () => openPost(last.id), 'aria-label': 'Ver la última foto' }, photo(last, 'alb-ba', 'ph-img cover')), h('figcaption', { text: span ? `Ahora · ${plural(span, 'día', 'días')} después` : 'Ahora' }))));
+    }
+    out.append(h('div', { class: 'seg', role: 'group', 'aria-label': 'Cómo ver el álbum' },
+      h('button', { type: 'button', 'aria-pressed': String(ctx.mode !== 'cuadricula'), onclick: () => { ctx.mode = 'tiempo'; ctx.rp(); } }, 'Día a día'),
+      h('button', { type: 'button', 'aria-pressed': String(ctx.mode === 'cuadricula'), onclick: () => { ctx.mode = 'cuadricula'; ctx.rp(); } }, 'Cuadrícula')));
+    if (ctx.mode === 'cuadricula') {
+      out.append(h('div', { class: 'album-photos' }, ph.map(x => h('button', { type: 'button', onclick: () => openPost(x.id), 'aria-label': `Foto del ${fmtDate(x.createdAt)}` }, photo(x, 'alb-grid', 'ph-img cover')))));
+    } else {
+      const tl = h('div', { class: 'timeline' });
+      ph.slice().reverse().forEach(x => {
+        const d = new Date(x.createdAt), n = daysBetween(first.createdAt, x.createdAt) + 1;
+        tl.append(h('div', { class: 'tl' },
+          h('div', { class: 'tl-date' }, h('b', { text: String(d.getDate()) }), h('span', { text: d.toLocaleDateString('es', { month: 'short' }) })),
+          h('div', { class: 'tl-body' }, h('span', { class: 'day-tag', text: `Día ${n}` }),
+            h('button', { type: 'button', onclick: () => openPost(x.id), 'aria-label': 'Ver publicación' }, photo(x, 'alb-tl', 'ph-img')),
+            str(x.caption, 600) ? h('p', { text: str(x.caption, 600) }) : null,
+            x.public === false && own ? h('p', { class: 'hint', text: 'Solo la ves tú' }) : null)));
+      });
+      out.append(tl);
+    }
+  }
+  if (own) {
+    out.append(h('div', { class: 'actions' },
+      h('button', { class: 'btn sm', type: 'button', onclick: () => openAlbumForm({ album: a }) }, 'Editar álbum'),
+      !ctx.confirm ? h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { ctx.confirm = true; ctx.rp(); } }, icon('trash', 'ic sm'), 'Borrar álbum') : null));
+    if (ctx.confirm) out.append(h('div', { class: 'confirm' }, h('b', { text: `¿Borrar el álbum «${albumTitle(a)}»?` }), h('p', { class: 'note', text: 'Las fotos no se borran: se quedan en tu perfil como fotos sueltas.' }),
+      h('div', { class: 'actions' }, h('button', { class: 'btn danger solid sm', type: 'button', onclick: () => deleteAlbum(a) }, 'Borrar álbum'), h('button', { class: 'btn sm', type: 'button', onclick: () => { ctx.confirm = false; ctx.rp(); } }, 'Cancelar'))));
+  }
+  return out;
+}
+async function deleteAlbum(a) {
+  try {
+    await S.db.doc('albums/' + a.id).delete();
+    for (const p of S.posts.filter(x => x.albumId === a.id && x.author === S.me)) await S.db.doc('posts/' + p.id).update({ albumId: null }).catch(() => {});
+    popSheet(); toast('Álbum borrado. Las fotos siguen en tu perfil.');
+  } catch (e) { handleWriteError(e); }
+}
+async function movePostToAlbum(p, albumId) {
+  try { await S.db.doc('posts/' + p.id).update({ albumId: albumId || null }); toast(albumId ? `Añadida a «${albumTitle(albumById(albumId))}»` : 'Ahora es una foto suelta'); }
+  catch (e) { handleWriteError(e); }
+}
+// Selector de álbum en el formulario de publicar
+function albumChooser(ctx) {
+  const mine = myAlbums();
+  const box = h('div', { class: 'field' }, h('span', { class: 'lbl', text: '¿Dónde la guardas?' }));
+  const chip = (val, label) => h('button', { class: 'chip' + (ctx.albumId === val ? ' on' : ''), type: 'button', 'aria-pressed': String(ctx.albumId === val), onclick: () => {
+    ctx.albumId = val;
+    const a = albumById(val);
+    if (a && safeId(a.plantId) && myPlants().some(x => x.id === a.plantId)) { ctx.kind = 'jardin'; ctx.plantId = a.plantId; }
+    ctx.rp();
+  } }, label);
+  box.append(h('div', { class: 'chips wrap-chips', role: 'group', 'aria-label': 'Álbum' },
+    chip('', 'Foto suelta'), mine.map(a => chip(a.id, albumTitle(a))), chip('__nuevo', '+ Nuevo álbum')));
+  if (ctx.albumId === '__nuevo') box.append(h('input', { id: 'cAlbumNew', class: 'input', maxlength: '60', 'aria-label': 'Nombre del álbum nuevo', placeholder: 'Nombre del álbum nuevo, ej: Monsty crece', value: ctx.newAlbum, oninput: e => { ctx.newAlbum = e.target.value; } }));
+  box.append(h('p', { class: 'hint', text: ctx.albumId === '' ? 'Se guarda sola en tu perfil. Luego puedes añadirla a un álbum.' : ctx.albumId === '__nuevo' ? 'Se crea el álbum y la foto entra como la primera.' : 'Se añade al álbum, ordenada por fecha.' }));
+  return box;
+}
+
 /* ----- Jardín de otra persona ----- */
 function openProfile(uid) {
   if (typeof uid !== 'string') return;
@@ -1578,6 +1787,10 @@ function subscribe() {
     S.got.species = true; if (!snap.metadata.fromCache) { S.fresh.species = true; settle(); }
     scheduleRender();
   }, fail('species'));
+  db.collection('albums').limit(500).onSnapshot(snap => {
+    S.albums = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(a => typeof a.owner === 'string');
+    scheduleRender();
+  }, () => {});
   if (S.me) {
     db.doc('data/users/' + S.me + '/prefs').onSnapshot(d => {
       const data = d.exists ? d.data() : null;
